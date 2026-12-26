@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { maxSize, minSize } from '../game/board'
 import type { Board, BoardAction } from '../game/board'
+import { StockRotationField } from './StockRotationField'
 
 export type ResetMode = 'pieces' | 'board' | 'initial'
 
@@ -63,12 +64,7 @@ export function SettingsDialog({ board, onClose, onApply, onReset }: SettingsPro
             <option value="block">回転不可</option><option value="carry">コマと一緒に回転</option>
           </select>
         </div>
-        <div>
-          <label htmlFor="stock-rotation">ストックの配置時の向き</label>
-          <select id="stock-rotation" value={settings.stockRotation} onChange={(event) => setSettings({ ...settings, stockRotation: event.target.value === 'horizontal' ? 'horizontal' : 'fixed' })}>
-            <option value="fixed">向き固定</option><option value="horizontal">水平回転可能</option>
-          </select>
-        </div>
+        <StockRotationField value={settings.stockRotation} onChange={(stockRotation) => setSettings({ ...settings, stockRotation })} />
         <div className="dialog-actions">
           <button type="button" className="button" onClick={onClose}>キャンセル</button>
           <button type="submit" className="button primary">適用</button>

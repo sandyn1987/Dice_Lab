@@ -44,6 +44,14 @@ describe('盤面の保存と検証', () => {
     expect(() => importBoard(text)).toThrow()
   })
 
+  it('従来の版のJSONと手動で面を指定する設定を同じ形式で読み込める', () => {
+    const board = fixture()
+    for (const stockRotation of ['fixed', 'horizontal', 'manual'] as const) {
+      const configured = { ...board, settings: { ...board.settings, stockRotation } }
+      expect(importBoard(exportBoard(configured))).toEqual(configured)
+    }
+  })
+
   it('不正な座標・鏡像・重複・障害物上のダイス・切れたコマ参照を拒否する', () => {
     const source = fixture()
     const die = source.dice[0]

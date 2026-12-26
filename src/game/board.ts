@@ -30,10 +30,12 @@ export const tileDefaults: Record<TileKind, TileStyle> = {
   obstacle: { kind: 'obstacle', color: '#c5cddd', icon: '×', label: '' },
 }
 
+export type StockRotation = 'fixed' | 'horizontal' | 'manual'
+
 export interface Settings {
   readonly carryPiece: boolean
   readonly faceDisplay: 'pips' | 'number'
-  readonly stockRotation: 'fixed' | 'horizontal'
+  readonly stockRotation: StockRotation
 }
 
 export interface Board {
@@ -50,12 +52,13 @@ export interface Board {
 export type BoardAction =
   | { type: 'placeDie'; id: string; position: Position; color: Color; orientation: Orientation }
   | { type: 'rollDie'; id: string; direction: Direction }
+  | { type: 'turnDie'; id: string }
   | { type: 'removeDie'; id: string }
   | { type: 'colorDie'; id: string; color: Color }
   | { type: 'fixDie'; id: string; fixed: boolean }
   | { type: 'setTile'; position: Position; tile: TileStyle | null }
   | { type: 'addStock'; dice: readonly StockDie[] }
-  | { type: 'placeStock'; id: string; position: Position; turns: number }
+  | { type: 'placeStock'; id: string; position: Position; turns: number; orientation?: Orientation }
   | { type: 'discardStock'; id?: string }
   | { type: 'replaceDice'; dice: readonly Die[] }
   | { type: 'clearPieces' }
@@ -102,12 +105,18 @@ export function canPlaceDie(board: Board, position: Position): boolean {
   return contains(board, position) && tileAt(board, position)?.kind !== 'obstacle' && !dieAt(board, position)
 }
 
-export function stockOrientation(die: StockDie, settings: Settings, turns: number): Orientation {
+export function stockOrientation(die: StockDie, settings: Settings, turns: number, manual?: Orientation): Orientation {
+  if (settings.stockRotation === 'manual') return validOrientation(manual) ?? die.orientation
   let orientation = die.orientation
   if (settings.stockRotation === 'horizontal' && Number.isInteger(turns) && turns >= 0 && turns < 4) {
     for (let turn = 0; turn < turns; turn++) orientation = turnClockwise(orientation)
   }
   return orientation
+}
+
+export function rotationBlockedBy(board: Board, die: Die): 'fixed' | 'piece' | undefined {
+  if (die.fixed) return 'fixed'
+  if (!board.settings.carryPiece && pieceOn(board.pieces, die.id)) return 'piece'
 }
 
 export function diceOutside(board: Board, width: number, height: number): readonly Die[] {
@@ -116,7 +125,7 @@ export function diceOutside(board: Board, width: number, height: number): readon
 
 export function rolledDie(board: Board, id: string, direction: Direction): Die | undefined {
   const die = board.dice.find((entry) => entry.id === id)
-  if (!die || die.fixed || (!board.settings.carryPiece && pieceOn(board.pieces, id))) return
+  if (!die || rotationBlockedBy(board, die)) return
 
   const step = steps[direction]
   const position = { x: die.x + step.x, y: die.y + step.y }
@@ -146,6 +155,12 @@ export function applyBoardAction(board: Board, action: BoardAction): Board {
       const die = rolledDie(board, action.id, action.direction)
       if (!die) return board
       return { ...board, dice: board.dice.map((entry) => entry.id === die.id ? die : entry) }
+    }
+    case 'turnDie': {
+      const die = board.dice.find((entry) => entry.id === action.id)
+      if (!die || rotationBlockedBy(board, die)) return board
+      const turned = { ...die, orientation: turnClockwise(die.orientation) }
+      return { ...board, dice: board.dice.map((entry) => entry === die ? turned : entry) }
     }
     case 'removeDie':
       if (!board.dice.some((die) => die.id === action.id)) return board
@@ -183,10 +198,11 @@ export function applyBoardAction(board: Board, action: BoardAction): Board {
     case 'placeStock': {
       const die = board.stock.find(({ id }) => id === action.id)
       if (!die) return board
+      if (board.settings.stockRotation === 'manual' && action.orientation !== undefined && !validOrientation(action.orientation)) return board
       const remaining = { ...board, stock: board.stock.filter((entry) => entry !== die) }
       const placed = applyBoardAction(remaining, {
         type: 'placeDie', id: die.id, position: action.position, color: die.color,
-        orientation: stockOrientation(die, board.settings, action.turns),
+        orientation: stockOrientation(die, board.settings, action.turns, action.orientation),
       })
       return placed === remaining ? board : placed
     }

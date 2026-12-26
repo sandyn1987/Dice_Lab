@@ -82,10 +82,14 @@ select, input { display: block; width: 100%; min-height: 40px; margin-top: 5px; 
 .swatch { display: grid; place-items: center; width: 100%; min-height: 32px; padding: 3px; background: transparent; border: 2px solid transparent; border-radius: 8px; }
 .swatch[aria-pressed="true"] { border-color: var(--accent); }
 .swatch span { display: block; width: min(100%, 19px); aspect-ratio: 1; border-radius: 5px; background: var(--die-color); border: 1px solid var(--die-line); }
-.placement-sample { display: flex; align-items: center; gap: 9px; margin-top: 14px; color: var(--muted); font-size: 12px; }
-.placement-sample .die-face { width: 30px; }
-.stock-placement, .stock-body, .tile-form, .file-controls { display: grid; gap: 8px; min-width: 0; }
-.stock-sample { margin-top: 0; }
+.placement-options, .placement-controls, .stock-body, .tile-form, .file-controls { display: grid; gap: 8px; min-width: 0; }
+.placement-options { width: 100%; gap: 12px; }
+.placement-controls .palette { margin-bottom: 0; }
+.placement-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.placement-orientation { align-self: start; min-width: 0; background: #f5f6fb; border-radius: 8px; padding: 6px; }
+.placement-orientation p { margin-bottom: 4px; color: var(--muted); font-size: 11px; font-weight: 700; text-align: center; }
+.placement-orientation .orientation-grid { margin-bottom: 0; }
+.placement-orientation .orientation-face .die-face { width: min(100%, 27px); }
 .stock-body { padding-top: 12px; }
 .roll-form { display: grid; grid-template-columns: minmax(48px, 1fr) minmax(50px, 1fr) auto; gap: 5px; align-items: end; }
 .roll-form .button { padding-inline: 7px; }
@@ -233,12 +237,14 @@ dialog form { display: grid; gap: 12px; }
   .tool-options .palette { margin: 0; flex: 1 0 158px; max-width: 210px; }
   .tool-options .field-pair { flex: 1 0 92px; max-width: 160px; gap: 5px; }
   .tool-options .field-pair select { padding-inline: 4px; }
-  .tool-options .placement-sample { display: none; }
-  .tool-options .stock-sample { display: flex; grid-column: 1 / -1; }
-  .stock-placement { width: 100%; grid-template-columns: repeat(2, minmax(0, max-content)); }
+  .placement-options { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 8px; }
+  .placement-options .orientation-grid { max-width: 180px; margin-inline: auto; }
+  .placement-options .field-pair { max-width: none; }
+  .placement-options .stock-rotation-field select { font-size: 14px; }
   .tile-form { width: 100%; }
   .tile-form .field-pair { max-width: none; }
   .board-heading { padding: 10px 11px; }
+  .board-turn { width: 100%; }
   .board-surface { --coord: 15px; padding: 8px 9px 13px 3px; }
   .board-grid { gap: 2px; padding: 3px; }
   .board-footer { padding: 8px 10px; min-height: 44px; }

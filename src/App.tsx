@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { contains, diceOutside, dieAt, maxPieceLabel, rollPreviews, stockOrientation, tileAt } from './game/board'
-import type { Board, BoardAction, Position, TileStyle } from './game/board'
-import { baseOrientation } from './game/dice'
+import { contains, diceOutside, dieAt, maxPieceLabel, rollPreviews, rotationBlockedBy, stockOrientation, tileAt } from './game/board'
+import type { Board, BoardAction, Position, StockRotation, TileStyle } from './game/board'
+import { baseOrientation, turnClockwise } from './game/dice'
+import type { Orientation } from './game/dice'
 import { pieceOn } from './game/pieces'
 import type { Color } from './game/pieces'
 import { generateDice, generationPositions, idSequence, rollStock, seededRandom } from './game/random'
@@ -13,8 +14,10 @@ import type { ResetMode } from './ui/Dialogs'
 import { FilesDialog } from './ui/FilesDialog'
 import { GenerationDialog } from './ui/GenerationDialog'
 import type { GenerationOptions } from './ui/GenerationDialog'
+import { OrientationDiagram } from './ui/OrientationDiagram'
 import { OrientationFields } from './ui/OrientationFields'
 import { StockPanel } from './ui/StockPanel'
+import { StockRotationField } from './ui/StockRotationField'
 import { TileTool } from './ui/TileTool'
 import { useBoardSession } from './ui/useBoardSession'
 
@@ -39,7 +42,7 @@ export default function App() {
   const [pieceColor, setPieceColor] = useState<Color>('purple')
   const [pieceLabel, setPieceLabel] = useState('')
   const [selectedTile, setSelectedTile] = useState<Position>()
-  const [stockSelection, setStockSelection] = useState<{ id: string; turns: number }>()
+  const [stockSelection, setStockSelection] = useState<{ id: string; turns: number; orientation?: Orientation }>()
   const [message, setMessage] = useState('')
   const [panel, setPanel] = useState<'settings' | 'generate' | 'save' | 'load' | null>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
@@ -47,8 +50,9 @@ export default function App() {
   const selected = board.dice.find((die) => die.id === selectedId)
   const selectedPiece = selected && pieceOn(board.pieces, selected.id)
   const stockDie = board.stock.find(({ id }) => id === stockSelection?.id)
-  const stockFace = stockDie && stockOrientation(stockDie, board.settings, stockSelection?.turns ?? 0)
+  const stockFace = stockSelection && stockDie && stockOrientation(stockDie, board.settings, stockSelection.turns, stockSelection.orientation)
   const previews = mode === 'roll' && selected ? rollPreviews(board, selected.id) : []
+  const rotationBlock = selected && rotationBlockedBy(board, selected)
   const currentMode = modes.find((tool) => tool.id === mode)!
 
   function clearSelection() {
@@ -104,8 +108,8 @@ export default function App() {
           return
         }
         const id = stockDie?.id ?? idSequence('die', [...board.dice, ...board.stock])()
-        if (stockDie) {
-          dispatch({ type: 'placeStock', id, position, turns: stockSelection?.turns ?? 0 })
+        if (stockDie && stockSelection) {
+          dispatch({ type: 'placeStock', id, position, turns: stockSelection.turns, orientation: stockSelection.orientation })
           setStockSelection(undefined)
         } else dispatch({ type: 'placeDie', id, position, color, orientation })
         setSelectedId(id)
@@ -166,6 +170,12 @@ export default function App() {
     }
   }
 
+  function turnSelected() {
+    if (!selected || rotationBlock) return
+    dispatch({ type: 'turnDie', id: selected.id })
+    setMessage(`${coordinateLabel(selected)} で時計回りに90°回転しました。`)
+  }
+
   function configure(action: Extract<BoardAction, { type: 'configure' }>) {
     const outside = diceOutside(board, action.width, action.height)
     const pieces = outside.filter((die) => pieceOn(board.pieces, die.id)).length
@@ -175,7 +185,7 @@ export default function App() {
       if (outside.some((die) => die.id === selectedId)) setSelectedId(null)
       if (selectedTile && !contains(action, selectedTile)) setSelectedTile(undefined)
       if (stockSelection && action.settings.stockRotation !== board.settings.stockRotation) {
-        setStockSelection({ ...stockSelection, turns: 0 })
+        setStockSelection({ id: stockSelection.id, turns: 0 })
       }
       setMessage('設定を適用しました。')
     }
@@ -205,6 +215,23 @@ export default function App() {
     setSelectedTile(undefined)
     setStockSelection(stockSelection?.id === id ? undefined : { id, turns: 0 })
     setMessage('')
+  }
+
+  function changeStockRotation(stockRotation: StockRotation) {
+    dispatch({ type: 'configure', width: board.width, height: board.height, settings: { ...board.settings, stockRotation } })
+    setStockSelection((current) => current && { id: current.id, turns: 0 })
+  }
+
+  function editStockOrientation(orientation: Orientation) {
+    setStockSelection((current) => current && { ...current, orientation })
+  }
+
+  function turnStock() {
+    if (!stockFace) return
+    if (board.settings.stockRotation === 'manual') editStockOrientation(turnClockwise(stockFace))
+    else if (board.settings.stockRotation === 'horizontal') {
+      setStockSelection((current) => current && { ...current, turns: (current.turns + 1) % 4 })
+    }
   }
 
   function discardStock(id?: string) {
@@ -264,9 +291,9 @@ export default function App() {
 
   let boardHint: string = currentMode.hint
   if (mode === 'roll' && selected) {
-    if (selected.fixed) boardHint = 'このサイコロは固定されているため回転できません。'
-    else if (selectedPiece && !board.settings.carryPiece) boardHint = 'このサイコロにはコマが乗っているため回転できません。'
-    else boardHint = previews.length ? '点線で示したマスを押すと、その方向に転がします。' : 'このサイコロには回転できる空きマスがありません。'
+    if (rotationBlock === 'fixed') boardHint = 'このサイコロは固定されているため回転できません。'
+    else if (rotationBlock === 'piece') boardHint = 'このサイコロにはコマが乗っているため回転できません。'
+    else boardHint = previews.length ? '点線のマスへ転がすか、その場で向きを変えられます。' : 'その場で向きを変えられます。転がせる空きマスはありません。'
   }
   if (mode === 'piece' && selectedPiece) boardHint = '移動先のサイコロを押します。別のコマを押すと選択が切り替わります。'
   if (mode === 'place' && stockDie) boardHint = '空きマスを押して選択中のストックを配置します。'
@@ -305,22 +332,31 @@ export default function App() {
             <summary>{currentMode.label}オプション</summary>
             <div className="panel-body">
               {mode === 'place' && (stockDie && stockFace ? (
-                <div className="stock-placement">
-                  <div className="placement-sample stock-sample">
-                    <DiceFace value={stockFace.top} color={stockDie.color} numeric={board.settings.faceDisplay === 'number'} />
-                    <span>ストックから配置<br />上面 {stockFace.top}・北面 {stockFace.north}</span>
+                <div className="placement-options">
+                  <div className="placement-controls">
+                    <StockRotationField value={board.settings.stockRotation} onChange={changeStockRotation} />
+                    {board.settings.stockRotation === 'manual' && <OrientationFields orientation={stockFace} onChange={editStockOrientation} />}
+                    <div className="placement-actions">
+                      {board.settings.stockRotation !== 'fixed' && <button type="button" className="button" onClick={turnStock}>水平回転 90°</button>}
+                      <button type="button" className="button" onClick={() => setStockSelection(undefined)}>選択解除</button>
+                    </div>
                   </div>
-                  {board.settings.stockRotation === 'horizontal' && <button type="button" className="button" onClick={() => {
-                    setStockSelection((current) => current && { ...current, turns: (current.turns + 1) % 4 })
-                  }}>水平回転 90°</button>}
-                  <button type="button" className="button" onClick={() => setStockSelection(undefined)}>選択解除</button>
+                  <div className="placement-orientation">
+                    <p>配置時の6面</p>
+                    <OrientationDiagram orientation={stockFace} color={stockDie.color} label="配置時の6面" />
+                  </div>
                 </div>
               ) : (
-                <>
-                  <Palette label="サイコロの色" value={color} onChange={setColor} />
-                  <OrientationFields orientation={orientation} onChange={setOrientation} />
-                  <div className="placement-sample"><DiceFace value={orientation.top} color={color} numeric={board.settings.faceDisplay === 'number'} /><span>配置時の上面</span></div>
-                </>
+                <div className="placement-options">
+                  <div className="placement-controls">
+                    <Palette label="サイコロの色" value={color} onChange={setColor} />
+                    <OrientationFields orientation={orientation} onChange={setOrientation} />
+                  </div>
+                  <div className="placement-orientation">
+                    <p>配置時の6面</p>
+                    <OrientationDiagram orientation={orientation} color={color} label="配置時の6面" />
+                  </div>
+                </div>
               ))}
               {mode === 'piece' && (selectedPiece ? (
                 <div className="piece-selection"><p className="muted">選択中：{selectedPiece.label}</p><button type="button" className="button" onClick={() => { setSelectedId(null); setMessage('') }}>コマの選択を解除</button></div>
@@ -339,6 +375,11 @@ export default function App() {
           <div className="board-heading">
             <div><h2 id="board-heading">盤面</h2><p>{board.width} × {board.height} マス</p></div>
             <div className="board-counts"><span>サイコロ <strong>{board.dice.length}</strong></span><span>コマ <strong>{board.pieces.length}</strong></span></div>
+            {mode === 'roll' && (
+              <div className="board-turn">
+                <button type="button" className="button primary" onClick={turnSelected} disabled={!selected || !!rotationBlock}>その場で90°回転</button>
+              </div>
+            )}
           </div>
           <div className="board-surface"><BoardGrid board={board} selectedId={selected?.id ?? null} selectedTile={selectedTile} previews={previews} onCellClick={clickCell} /></div>
           <div className="board-footer">

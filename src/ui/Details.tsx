@@ -4,10 +4,7 @@ import type { BoardAction, Die } from '../game/board'
 import type { Piece } from '../game/pieces'
 import { coordinateLabel } from './BoardGrid'
 import { DiceFace, Palette } from './DiceFace'
-
-const orientationFaces = [
-  ['top', '上面'], ['north', '北'], ['west', '西'], ['east', '東'], ['south', '南'], ['bottom', '下面'],
-] as const
+import { OrientationDiagram } from './OrientationDiagram'
 
 function PieceEditor({ piece, dispatch }: { piece: Piece; dispatch: (action: BoardAction) => void }) {
   const [label, setLabel] = useState(piece.label)
@@ -36,14 +33,7 @@ export function Details({ die, piece, dispatch }: { die?: Die; piece?: Piece; di
       <div className="panel-body">
         {die ? (
           <>
-            <div className="orientation-grid">
-              {orientationFaces.map(([face, name]) => (
-                <div className={`orientation-face orientation-${face}`} key={face}>
-                  <DiceFace color={die.color} value={die.orientation[face]} numeric />
-                  <span>{name}<span className="visually-hidden"> {die.orientation[face]}</span></span>
-                </div>
-              ))}
-            </div>
+            <OrientationDiagram orientation={die.orientation} color={die.color} />
             <Palette label="配置済みの色" value={die.color} onChange={(color) => dispatch({ type: 'colorDie', id: die.id, color })} />
             {piece && <PieceEditor key={piece.id} piece={piece} dispatch={dispatch} />}
           </>

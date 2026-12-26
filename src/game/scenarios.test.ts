@@ -35,6 +35,30 @@ describe('特殊マスと固定', () => {
     expect(tileAt(applyBoardAction(rolled, { type: 'setTile', position: east, tile: null }), east)).toBeUndefined()
   })
 
+  it('隣接する行き先がなくても、同じ位置で時計回りに6面を更新する', () => {
+    const eastBlocked = obstacle(createBoard())
+    const board = applyBoardAction(eastBlocked, { type: 'setTile', position: { x: 0, y: 1 }, tile: tileDefaults.obstacle })
+    const placed = applyBoardAction(board, { type: 'placeDie', id: 'd', position: first, color: 'red', orientation: baseOrientation })
+    expect(rollPreviews(placed, 'd')).toEqual([])
+    const turned = applyBoardAction(placed, { type: 'turnDie', id: 'd' })
+    expect(dieAt(turned, first)).toEqual({
+      ...placed.dice[0], orientation: { top: 1, bottom: 6, north: 4, east: 2, south: 3, west: 5 },
+    })
+  })
+
+  it('その場での回転にも固定とコマの回転制限を適用する', () => {
+    const placed = applyBoardAction(createBoard(), { type: 'placeDie', id: 'd', position: first, color: 'blue', orientation: baseOrientation })
+    const fixed = applyBoardAction(placed, { type: 'fixDie', id: 'd', fixed: true })
+    const action = { type: 'turnDie', id: 'd' } as const
+    expect(applyBoardAction(fixed, action)).toBe(fixed)
+    const occupied = applyBoardAction(placed, { type: 'placePiece', piece: { id: 'p', dieId: 'd', color: 'white', label: 'A' } })
+    expect(applyBoardAction(occupied, action)).toBe(occupied)
+    const carrying = { ...occupied, settings: { ...occupied.settings, carryPiece: true } }
+    expect(applyBoardAction(carrying, action)).toEqual({
+      ...carrying, dice: [{ ...placed.dice[0], orientation: turnClockwise(baseOrientation) }],
+    })
+  })
+
   it('縮小した盤面の外にある属性を取り除く', () => {
     const tiles = applyBoardAction(obstacle(createBoard()), { type: 'setTile', position: { x: 5, y: 5 }, tile: tileDefaults.start })
     const smaller = applyBoardAction(tiles, { type: 'configure', width: 3, height: 4, settings: tiles.settings })
@@ -76,6 +100,22 @@ describe('抽選とストック', () => {
     expect(applyBoardAction(horizontal, { type: 'discardStock', id: dice[1].id }).stock).toEqual([])
     expect(applyBoardAction(stocked, { type: 'discardStock' }).stock).toEqual([])
     expect(applyBoardAction(stocked, { type: 'addStock', dice })).toBe(stocked)
+  })
+
+  it('面指定で合法な任意の向きを使い、鏡像の指定を拒否する', () => {
+    const board = createBoard()
+    const dice = rollStock(board, 2, 'red', () => 0)
+    const stocked = applyBoardAction(board, { type: 'addStock', dice })
+    const chosen = orientations.find(({ top, north }) => top === 6 && north === 3)!
+    const action = { type: 'placeStock', id: dice[0].id, position: first, turns: 0, orientation: chosen } as const
+    expect(applyBoardAction(stocked, action).dice[0].orientation).toEqual(baseOrientation)
+    const manual = { ...stocked, settings: { ...board.settings, stockRotation: 'manual' as const } }
+    const placed = applyBoardAction(manual, action)
+    expect(placed.dice[0]).toMatchObject({ ...dice[0], orientation: chosen })
+    expect(placed.stock).toEqual([dice[1]])
+    expect(applyBoardAction(manual, {
+      ...action, orientation: { ...chosen, east: chosen.west, west: chosen.east },
+    })).toBe(manual)
   })
 
   it('シード付き生成で障害物と重複を避け、既存盤面とコマを一括置換する', () => {

@@ -64,7 +64,7 @@ function readDie(value: Record<string, unknown>, field: string): StockDie {
 function readSettings(input: unknown): Settings {
   const { carryPiece, faceDisplay, stockRotation } = object(input, '設定')
   if (typeof carryPiece !== 'boolean' || (faceDisplay !== 'pips' && faceDisplay !== 'number') ||
-      (stockRotation !== 'fixed' && stockRotation !== 'horizontal')) return invalid('設定')
+      (stockRotation !== 'fixed' && stockRotation !== 'horizontal' && stockRotation !== 'manual')) return invalid('設定')
   return { carryPiece, faceDisplay, stockRotation }
 }
 
