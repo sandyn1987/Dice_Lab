@@ -40,3 +40,17 @@ export function allOrientations(): readonly Orientation[] {
 }
 
 export const orientations = allOrientations()
+
+export function validOrientation(value: unknown): Orientation | undefined {
+  if (typeof value !== 'object' || value === null) return
+  const faces = value as Partial<Orientation>
+  return orientations.find((entry) =>
+    entry.top === faces.top && entry.bottom === faces.bottom &&
+    entry.north === faces.north && entry.south === faces.south &&
+    entry.east === faces.east && entry.west === faces.west,
+  )
+}
+
+export function turnClockwise({ top, bottom, north, east, south, west }: Orientation): Orientation {
+  return { top, bottom, north: west, east: north, south: east, west: south }
+}

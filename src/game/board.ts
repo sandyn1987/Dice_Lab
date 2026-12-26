@@ -1,23 +1,39 @@
-import { directions, orientations, roll, steps } from './dice'
+import { directions, roll, steps, turnClockwise, validOrientation } from './dice'
 import type { Direction, Orientation } from './dice'
-import { colors, pieceOn } from './pieces'
-import type { Color, Piece } from './pieces'
+import { isColor, pieceOn } from './pieces'
+import type { Color, Piece, Player } from './pieces'
 
 export interface Position {
   readonly x: number
   readonly y: number
 }
 
-export interface Die extends Position {
+export interface StockDie {
   readonly id: string
   readonly color: Color
   readonly orientation: Orientation
+}
+
+export interface Die extends Position, StockDie {
   readonly fixed: boolean
+}
+
+export const tileKinds = ['start', 'goal', 'base', 'obstacle'] as const
+export type TileKind = typeof tileKinds[number]
+export type TileStyle = Readonly<{ kind: TileKind; color: string; icon: string; label: string }>
+export interface Tile extends Position, TileStyle {}
+
+export const tileDefaults: Record<TileKind, TileStyle> = {
+  start: { kind: 'start', color: '#c4e7fc', icon: '⚑', label: '' },
+  goal: { kind: 'goal', color: '#ffe2a4', icon: '★', label: '' },
+  base: { kind: 'base', color: '#d7cdf8', icon: '◆', label: '' },
+  obstacle: { kind: 'obstacle', color: '#c5cddd', icon: '×', label: '' },
 }
 
 export interface Settings {
   readonly carryPiece: boolean
   readonly faceDisplay: 'pips' | 'number'
+  readonly stockRotation: 'fixed' | 'horizontal'
 }
 
 export interface Board {
@@ -25,6 +41,9 @@ export interface Board {
   readonly height: number
   readonly dice: readonly Die[]
   readonly pieces: readonly Piece[]
+  readonly tiles: readonly Tile[]
+  readonly stock: readonly StockDie[]
+  readonly players: readonly Player[]
   readonly settings: Settings
 }
 
@@ -33,6 +52,14 @@ export type BoardAction =
   | { type: 'rollDie'; id: string; direction: Direction }
   | { type: 'removeDie'; id: string }
   | { type: 'colorDie'; id: string; color: Color }
+  | { type: 'fixDie'; id: string; fixed: boolean }
+  | { type: 'setTile'; position: Position; tile: TileStyle | null }
+  | { type: 'addStock'; dice: readonly StockDie[] }
+  | { type: 'placeStock'; id: string; position: Position; turns: number }
+  | { type: 'discardStock'; id?: string }
+  | { type: 'replaceDice'; dice: readonly Die[] }
+  | { type: 'clearPieces' }
+  | { type: 'clearBoard' }
   | { type: 'placePiece'; piece: Piece }
   | { type: 'movePiece'; id: string; dieId: string }
   | { type: 'editPiece'; id: string; label: string; color: Color }
@@ -42,9 +69,21 @@ export type BoardAction =
 export const minSize = 3
 export const maxSize = 10
 export const maxPieceLabel = 16
+export const maxTileLabel = 24
+export const maxTileIcon = 12
+export const maxStock = 200
+export const maxRollCount = 100
 
 export function createBoard(): Board {
-  return { width: 6, height: 6, dice: [], pieces: [], settings: { carryPiece: false, faceDisplay: 'pips' } }
+  return {
+    width: 6, height: 6, dice: [], pieces: [], tiles: [], stock: [], players: [],
+    settings: { carryPiece: false, faceDisplay: 'pips', stockRotation: 'fixed' },
+  }
+}
+
+export function validTileStyle(tile: TileStyle): boolean {
+  return tileKinds.includes(tile.kind) && /^#[\da-f]{6}$/i.test(tile.color) &&
+    tile.icon.length <= maxTileIcon && tile.label.length <= maxTileLabel
 }
 
 export function contains(board: Pick<Board, 'width' | 'height'>, { x, y }: Position): boolean {
@@ -53,6 +92,22 @@ export function contains(board: Pick<Board, 'width' | 'height'>, { x, y }: Posit
 
 export function dieAt(board: Board, { x, y }: Position): Die | undefined {
   return board.dice.find((die) => die.x === x && die.y === y)
+}
+
+export function tileAt(board: Board, { x, y }: Position): Tile | undefined {
+  return board.tiles.find((tile) => tile.x === x && tile.y === y)
+}
+
+export function canPlaceDie(board: Board, position: Position): boolean {
+  return contains(board, position) && tileAt(board, position)?.kind !== 'obstacle' && !dieAt(board, position)
+}
+
+export function stockOrientation(die: StockDie, settings: Settings, turns: number): Orientation {
+  let orientation = die.orientation
+  if (settings.stockRotation === 'horizontal' && Number.isInteger(turns) && turns >= 0 && turns < 4) {
+    for (let turn = 0; turn < turns; turn++) orientation = turnClockwise(orientation)
+  }
+  return orientation
 }
 
 export function diceOutside(board: Board, width: number, height: number): readonly Die[] {
@@ -65,7 +120,7 @@ export function rolledDie(board: Board, id: string, direction: Direction): Die |
 
   const step = steps[direction]
   const position = { x: die.x + step.x, y: die.y + step.y }
-  if (!contains(board, position) || dieAt(board, position)) return
+  if (!canPlaceDie(board, position)) return
 
   return { ...die, ...position, orientation: roll(die.orientation, direction) }
 }
@@ -81,14 +136,10 @@ export function applyBoardAction(board: Board, action: BoardAction): Board {
   switch (action.type) {
     case 'placeDie': {
       const { id, position, color, orientation } = action
-      const validOrientation = orientations.find((entry) =>
-        entry.top === orientation.top && entry.bottom === orientation.bottom &&
-        entry.north === orientation.north && entry.south === orientation.south &&
-        entry.east === orientation.east && entry.west === orientation.west,
-      )
-      if (!id || !validOrientation || !colors.includes(color) || board.dice.some((die) => die.id === id) ||
-          !contains(board, position) || dieAt(board, position)) return board
-      const die = { id, x: position.x, y: position.y, color, orientation: validOrientation, fixed: false }
+      const physical = validOrientation(orientation)
+      if (!id || !physical || !isColor(color) || [...board.dice, ...board.stock].some((die) => die.id === id) ||
+          !canPlaceDie(board, position)) return board
+      const die = { id, x: position.x, y: position.y, color, orientation: physical, fixed: false }
       return { ...board, dice: [...board.dice, die] }
     }
     case 'rollDie': {
@@ -104,12 +155,66 @@ export function applyBoardAction(board: Board, action: BoardAction): Board {
         pieces: board.pieces.filter((piece) => piece.dieId !== action.id),
       }
     case 'colorDie':
-      if (!colors.includes(action.color) || !board.dice.some((die) => die.id === action.id && die.color !== action.color)) return board
+      if (!isColor(action.color) || !board.dice.some((die) => die.id === action.id && die.color !== action.color)) return board
       return { ...board, dice: board.dice.map((die) => die.id === action.id ? { ...die, color: action.color } : die) }
+    case 'fixDie':
+      if (!board.dice.some((die) => die.id === action.id && die.fixed !== action.fixed)) return board
+      return { ...board, dice: board.dice.map((die) => die.id === action.id ? { ...die, fixed: action.fixed } : die) }
+    case 'setTile': {
+      const { position, tile } = action
+      if (!contains(board, position) || (tile && !validTileStyle(tile)) ||
+          (tile?.kind === 'obstacle' && dieAt(board, position))) return board
+      const previous = tileAt(board, position)
+      if ((!previous && !tile) || (previous && tile && previous.kind === tile.kind &&
+          previous.color === tile.color && previous.icon === tile.icon && previous.label === tile.label)) return board
+      const tiles = board.tiles.filter((entry) => entry !== previous)
+      if (tile) tiles.push({ ...tile, x: position.x, y: position.y })
+      return { ...board, tiles }
+    }
+    case 'addStock': {
+      if (!action.dice.length || action.dice.length > maxRollCount || board.stock.length + action.dice.length > maxStock) return board
+      const ids = new Set([...board.dice, ...board.stock].map(({ id }) => id))
+      for (const die of action.dice) {
+        if (!die.id || ids.has(die.id) || !isColor(die.color) || !validOrientation(die.orientation)) return board
+        ids.add(die.id)
+      }
+      return { ...board, stock: [...board.stock, ...action.dice] }
+    }
+    case 'placeStock': {
+      const die = board.stock.find(({ id }) => id === action.id)
+      if (!die) return board
+      const remaining = { ...board, stock: board.stock.filter((entry) => entry !== die) }
+      const placed = applyBoardAction(remaining, {
+        type: 'placeDie', id: die.id, position: action.position, color: die.color,
+        orientation: stockOrientation(die, board.settings, action.turns),
+      })
+      return placed === remaining ? board : placed
+    }
+    case 'discardStock': {
+      const stock = action.id === undefined ? [] : board.stock.filter(({ id }) => id !== action.id)
+      return stock.length === board.stock.length ? board : { ...board, stock }
+    }
+    case 'replaceDice': {
+      if (!action.dice.length) return board
+      let next: Board = { ...board, dice: [], pieces: [] }
+      for (const die of action.dice) {
+        const placed = applyBoardAction(next, {
+          type: 'placeDie', id: die.id, position: die, color: die.color, orientation: die.orientation,
+        })
+        if (placed === next) return board
+        next = placed
+      }
+      return next
+    }
+    case 'clearPieces':
+      return board.pieces.length ? { ...board, pieces: [] } : board
+    case 'clearBoard':
+      return board.dice.length || board.pieces.length || board.tiles.length || board.stock.length
+        ? { ...board, dice: [], pieces: [], tiles: [], stock: [] } : board
     case 'placePiece': {
       const { id, dieId, color, label } = action.piece
       const trimmed = label.trim()
-      if (!id || !trimmed || trimmed.length > maxPieceLabel || !colors.includes(color) ||
+      if (!id || !trimmed || trimmed.length > maxPieceLabel || !isColor(color) ||
           !board.dice.some((die) => die.id === dieId) || pieceOn(board.pieces, dieId) ||
           board.pieces.some((piece) => piece.id === id)) return board
       return { ...board, pieces: [...board.pieces, { id, dieId, color, label: trimmed }] }
@@ -120,7 +225,7 @@ export function applyBoardAction(board: Board, action: BoardAction): Board {
       return { ...board, pieces: board.pieces.map((piece) => piece.id === action.id ? { ...piece, dieId: action.dieId } : piece) }
     case 'editPiece': {
       const label = action.label.trim()
-      if (!label || label.length > maxPieceLabel || !colors.includes(action.color) ||
+      if (!label || label.length > maxPieceLabel || !isColor(action.color) ||
           !board.pieces.some((piece) => piece.id === action.id && (piece.label !== label || piece.color !== action.color))) return board
       return {
         ...board,
@@ -135,7 +240,13 @@ export function applyBoardAction(board: Board, action: BoardAction): Board {
       if (![width, height].every((size) => Number.isInteger(size) && size >= minSize && size <= maxSize)) return board
       const dice = board.dice.filter((die) => contains({ width, height }, die))
       const ids = new Set(dice.map((die) => die.id))
-      return { width, height, settings: { ...settings }, dice, pieces: board.pieces.filter((piece) => ids.has(piece.dieId)) }
+      if (width === board.width && height === board.height && settings.carryPiece === board.settings.carryPiece &&
+          settings.faceDisplay === board.settings.faceDisplay && settings.stockRotation === board.settings.stockRotation) return board
+      return {
+        ...board, width, height, settings: { ...settings }, dice,
+        pieces: board.pieces.filter((piece) => ids.has(piece.dieId)),
+        tiles: board.tiles.filter((tile) => contains({ width, height }, tile)),
+      }
     }
   }
 }

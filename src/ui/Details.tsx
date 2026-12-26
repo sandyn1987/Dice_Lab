@@ -32,7 +32,7 @@ function PieceEditor({ piece, dispatch }: { piece: Piece; dispatch: (action: Boa
 export function Details({ die, piece, dispatch }: { die?: Die; piece?: Piece; dispatch: (action: BoardAction) => void }) {
   return (
     <details className="panel detail-panel" open>
-      <summary>選択内容{die && <span className="coordinate-tag">{coordinateLabel(die)}</span>}</summary>
+      <summary>選択内容{die && <span className="coordinate-tag">{coordinateLabel(die)}{die.fixed && '・固定'}</span>}</summary>
       <div className="panel-body">
         {die ? (
           <>
