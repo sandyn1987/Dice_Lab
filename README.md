@@ -13,6 +13,8 @@ npm run dev
 
 ターミナルに表示される URL をブラウザで開く。PowerShell で `npm.ps1` が実行できない場合は `npm.cmd` を使う。
 
+Windows で `npm ci` が `EPERM` / `unlink` を報告した場合は、Dice Lab の開発サーバーやプレビューを実行しているターミナルで `Ctrl+C` を押して停止し、`npm ci` を再実行する。依存関係がインストール済みなら、次回は `npm run dev` だけで起動できる。
+
 ## v0.1.0 の操作
 
 1. **配置**で色・上面・北面を選び、空きマスを押す。
